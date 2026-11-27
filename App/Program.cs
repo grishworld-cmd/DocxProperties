@@ -10,7 +10,7 @@ namespace DocxProperties;
 
 internal static class Program
 {
-    /// <summary>Starts the WinForms app and queues DOCX files dropped onto the executable.</summary>
+    /// <summary>Starts the WinForms app and queues supported files dropped onto the executable.</summary>
     [STAThread]
     private static void Main(string[] args)
     {
@@ -39,13 +39,14 @@ internal sealed class MainForm : Form
     private readonly Button openButton = new();
     private readonly Button runButton = new();
     private readonly DocxProcessor processor = new();
+    private readonly PdfMetadataCleaner pdfCleaner = new();
     private PersonnelSettings personnel = PersonnelSettings.Default;
     private TimeSettings timing = TimeSettings.Default;
     private bool busy;
 
     public MainForm(string[] args)
     {
-        Text = "DOCX 属性工具";
+        Text = "DOCX / PDF 属性工具";
         MinimumSize = new Size(860, 520);
         ClientSize = new Size(970, 560);
         StartPosition = FormStartPosition.CenterScreen;
@@ -111,11 +112,11 @@ internal sealed class MainForm : Form
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         for (int i = 0; i < 3; i++)
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var title = MakeLabel("DOCX 属性工具");
+        var title = MakeLabel("DOCX / PDF 属性工具");
         title.Font = new Font(Font.FontFamily, 21f, FontStyle.Bold);
         title.ForeColor = Ink;
         title.Margin = new Padding(0, 0, 0, 6);
-        var summary = MakeLabel("可按角色设置人员字段，处理后另存为副本。");
+        var summary = MakeLabel("批量编辑 DOCX 属性，清除 PDF 文档元数据。");
         timeSummary.ForeColor = Primary;
         UpdateTimeSummary();
         var lines = new[] { title, summary, timeSummary };
@@ -134,7 +135,7 @@ internal sealed class MainForm : Form
     private Control BuildActions()
     {
         var row = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Margin = new Padding(0, 0, 0, 9) };
-        StyleButton(addButton, "添加 DOCX", false);
+        StyleButton(addButton, "添加文件", false);
         StyleButton(clearButton, "清空列表", false);
         StyleButton(personnelButton, "人员设置", false);
         StyleButton(timeButton, "时间设置", false);
@@ -276,10 +277,10 @@ internal sealed class MainForm : Form
     {
         using var dialog = new OpenFileDialog
         {
-            Filter = "Word 文档 (*.docx)|*.docx",
+            Filter = "支持的文件 (*.docx;*.pdf)|*.docx;*.pdf|Word 文档 (*.docx)|*.docx|PDF 文档 (*.pdf)|*.pdf",
             Multiselect = true,
             CheckFileExists = true,
-            Title = "添加要处理的 DOCX",
+            Title = "添加要处理的 DOCX 或 PDF",
         };
         if (dialog.ShowDialog(this) == DialogResult.OK)
             AddFiles(dialog.FileNames);
@@ -290,7 +291,7 @@ internal sealed class MainForm : Form
         int skipped = 0;
         foreach (string path in paths)
         {
-            if (!File.Exists(path) || !string.Equals(Path.GetExtension(path), ".docx", StringComparison.OrdinalIgnoreCase))
+            if (!File.Exists(path) || (!HasExtension(path, ".docx") && !HasExtension(path, ".pdf")))
             {
                 skipped++;
                 continue;
@@ -307,7 +308,7 @@ internal sealed class MainForm : Form
             queue.Items.Add(row);
         }
         SizeColumns();
-        UpdateControls(skipped == 0 ? null : $"已跳过 {skipped} 个非 DOCX 或不可读取的文件。");
+        UpdateControls(skipped == 0 ? null : $"已跳过 {skipped} 个格式不支持或不可读取的文件。");
     }
 
     /// <summary>Applies the selected names to subsequent batches when the settings dialog is confirmed.</summary>
@@ -337,8 +338,8 @@ internal sealed class MainForm : Form
     private void UpdateTimeSummary()
     {
         timeSummary.Text = timing.Randomize
-            ? $"随机范围 {timing.RangeStart.ToOffset(FileTimes.Beijing):yyyy-MM-dd} 至 {timing.RangeEnd.ToOffset(FileTimes.Beijing):yyyy-MM-dd}（北京时间）"
-            : "使用指定的创建、修改和访问时间（北京时间）";
+            ? $"DOCX 随机范围 {timing.RangeStart.ToOffset(FileTimes.Beijing):yyyy-MM-dd} 至 {timing.RangeEnd.ToOffset(FileTimes.Beijing):yyyy-MM-dd}（北京时间）"
+            : "DOCX 使用指定时间（北京时间）";
     }
 
     private void ChooseOutput()
@@ -372,7 +373,7 @@ internal sealed class MainForm : Form
         outputButton.Enabled = !busy;
         openButton.Enabled = !busy && Directory.Exists(outputBox.Text);
         runButton.Enabled = !busy && waiting > 0;
-        status.Text = message ?? (queue.Items.Count == 0 ? "选择或拖入 DOCX 文件。" : $"列表中有 {queue.Items.Count} 份文件，待处理 {waiting} 份。");
+        status.Text = message ?? (queue.Items.Count == 0 ? "选择或拖入 DOCX、PDF 文件。" : $"列表中有 {queue.Items.Count} 份文件，待处理 {waiting} 份。");
     }
 
     private async Task ProcessQueue()
@@ -396,13 +397,18 @@ internal sealed class MainForm : Form
                 UpdateControls($"正在处理第 {i + 1}/{pending.Length} 份文件");
                 try
                 {
-                    var result = await Task.Run(() => processor.Process(path, folder, batchPersonnel, batchTiming));
+                    if (HasExtension(path, ".pdf"))
+                        row.ToolTipText = await Task.Run(() => pdfCleaner.Process(path, folder));
+                    else
+                    {
+                        var result = await Task.Run(() => processor.Process(path, folder, batchPersonnel, batchTiming));
+                        row.SubItems[2].Text = Display(result.Times.Created);
+                        row.SubItems[3].Text = Display(result.Times.Modified);
+                        row.SubItems[4].Text = Display(result.Times.Accessed);
+                        row.SubItems[5].Text = $"{result.EditMinutes / 60} 小时 {result.EditMinutes % 60} 分";
+                        row.ToolTipText = result.Path;
+                    }
                     row.SubItems[1].Text = "已完成";
-                    row.SubItems[2].Text = Display(result.Times.Created);
-                    row.SubItems[3].Text = Display(result.Times.Modified);
-                    row.SubItems[4].Text = Display(result.Times.Accessed);
-                    row.SubItems[5].Text = $"{result.EditMinutes / 60} 小时 {result.EditMinutes % 60} 分";
-                    row.ToolTipText = result.Path;
                     successful++;
                 }
                 catch (Exception error)
@@ -418,10 +424,13 @@ internal sealed class MainForm : Form
         {
             busy = false;
             UpdateControls(lastError is null
-                ? $"已完成 {successful} 份，三项文件时间均已核对。"
+                ? $"已完成 {successful} 份。"
                 : $"已完成 {successful} 份，失败 {pending.Length - successful} 份。{lastError}");
         }
     }
+
+    private static bool HasExtension(string path, string extension) =>
+        string.Equals(Path.GetExtension(path), extension, StringComparison.OrdinalIgnoreCase);
 
     private static string Display(DateTimeOffset value) => value.ToOffset(FileTimes.Beijing).ToString("yyyy-MM-dd HH:mm:ss");
 }

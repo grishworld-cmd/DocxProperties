@@ -40,7 +40,7 @@ internal static class LayoutSmoke
 
             var expected = new HashSet<string>
             {
-                "DOCX 属性工具", "添加 DOCX", "清空列表", "输出位置", "更改位置", "打开位置", "开始处理",
+                "DOCX / PDF 属性工具", "添加文件", "清空列表", "输出位置", "更改位置", "打开位置", "开始处理",
                 "人员设置", "时间设置",
             };
             var testedControls = children.Where(control => (control is Label || control is Button) && expected.Contains(control.Text)).ToArray();

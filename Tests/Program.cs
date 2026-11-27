@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Text;
 using System.Xml.Linq;
 using DocxProperties;
 
@@ -180,6 +181,55 @@ try
         Check(Directory.GetFiles(testRoot, "*_已处理*.docx").Length == before, "invalid time settings publish no new files");
     });
 
+    RunTest("Removes PDF document properties and superseded revisions, while preserving page content", () =>
+    {
+        string input = Path.Combine(testRoot, "原稿.pdf");
+        WriteTestPdf(input, incremental: true);
+        byte[] before = File.ReadAllBytes(input);
+        var service = new PdfMetadataCleaner();
+        string output = service.Process(input, testRoot);
+        string rewritten = Encoding.ASCII.GetString(File.ReadAllBytes(output));
+        Check(!rewritten.Contains("/Info") && !rewritten.Contains("/Type /Metadata")
+            && !rewritten.Contains("/PieceInfo") && !rewritten.Contains("/LastModified")
+            && !rewritten.Contains("/ID ["), "removed property dictionaries, dates, and ID");
+        Check(!rewritten.Contains("Historic secret") && !rewritten.Contains("Latest secret")
+            && !rewritten.Contains("Private XMP") && !rewritten.Contains("Private app details"), "old property values must not survive");
+        Check(rewritten.Contains("BT /F1 12 Tf 10 80 Td (Keep page text) Tj ET"),
+            "page content stream is preserved");
+        Check(rewritten.Contains("/MediaBox [0 0 120 120]") && rewritten.Contains("Keep attachment text")
+            && rewritten.Contains("Keep comment author"), "page dimensions, attachment, and annotation remain");
+        Check(before.SequenceEqual(File.ReadAllBytes(input)), "original PDF remains byte-for-byte unchanged");
+        Check(service.Process(input, testRoot) != output, "PDF output must not overwrite an existing copy");
+    });
+
+    RunTest("Cleans compressed PDF objects and a predictor-encoded cross-reference stream", () =>
+    {
+        string input = Path.Combine(testRoot, "compressed.pdf");
+        WriteCompressedPdf(input);
+        string output = new PdfMetadataCleaner().Process(input, testRoot);
+        string rewritten = Encoding.ASCII.GetString(File.ReadAllBytes(output));
+        Check(!rewritten.Contains("Compressed secret") && !rewritten.Contains("/Info")
+            && !rewritten.Contains("/ObjStm"), "compressed metadata and old containers removed");
+        Check(rewritten.Contains("/Type /Page") && rewritten.Contains("Keep compressed page"), "compressed page retained");
+    });
+
+    RunTest("Rejects signed, encrypted, and invalid PDFs without producing a copy", () =>
+    {
+        var service = new PdfMetadataCleaner();
+        foreach (string mode in new[] { "signed", "encrypted", "broken" })
+        {
+            string input = Path.Combine(testRoot, mode + ".pdf");
+            if (mode == "broken") File.WriteAllText(input, "%PDF-1.7 incomplete");
+            else WriteTestPdf(input, signed: mode == "signed", encrypted: mode == "encrypted");
+            try
+            {
+                service.Process(input, testRoot);
+                throw new Exception("Expected the unsupported PDF to be rejected: " + mode);
+            }
+            catch (InvalidDataException) { }
+            Check(!Directory.GetFiles(testRoot, mode + "_*.pdf").Any(), "rejected PDF created output");
+        }
+    });
     RunTest("Rejects an invalid package and publishes no partial result", () =>
     {
         string file = Path.Combine(testRoot, "broken.docx");
@@ -279,6 +329,126 @@ static string Read(ZipArchive archive, string path)
     return reader.ReadToEnd();
 }
 
+static void WriteTestPdf(string path, bool incremental = false, bool signed = false, bool encrypted = false)
+{
+    using var buffer = new MemoryStream();
+    void WriteAscii(string text)
+    {
+        byte[] bytes = Encoding.ASCII.GetBytes(text);
+        buffer.Write(bytes, 0, bytes.Length);
+    }
+    var offsets = new List<long> { 0 };
+    void Object(string text)
+    {
+        int id = offsets.Count;
+        offsets.Add(buffer.Position);
+        WriteAscii($"{id} 0 obj\n{text}\nendobj\n");
+    }
+    string StreamObject(string content, string fields = "") =>
+        $"<< /Length {Encoding.ASCII.GetByteCount(content)} {fields} >>\nstream\n{content}\nendstream";
+
+    WriteAscii("%PDF-1.7\n");
+    string perm = signed ? " /Perms << /DocMDP 12 0 R >>" : "";
+    Object("<< /Type /Catalog /Pages 2 0 R /Metadata 7 0 R /PieceInfo << /Source 8 0 R >> /LastModified (D:20241104101010)"
+        + " /Names << /EmbeddedFiles << /Names [(keep.txt) 10 0 R] >> >>" + perm + " >>");
+    Object("<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    Object("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 120] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [9 0 R] >>");
+    Object(StreamObject("BT /F1 12 Tf 10 80 Td (Keep page text) Tj ET"));
+    Object("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+    Object("<< /Author (Historic secret) /CustomProperty (Private data) /EditDate (Historic edit) >>");
+    Object(StreamObject("<xmp>Private XMP</xmp>", "/Type /Metadata /Subtype /XML"));
+    Object("<< /Private (Private app details) >>");
+    Object("<< /Type /Annot /Subtype /Text /Rect [1 1 2 2] /T (Keep comment author) /Contents (Keep comment) >>");
+    Object("<< /Type /Filespec /F (keep.txt) /EF << /F 11 0 R >> >>");
+    Object(StreamObject("Keep attachment text", "/Type /EmbeddedFile"));
+    Object(signed ? "<< /Type /Sig /ByteRange [0 1 2 3] /Contents <abcd> >>" : "<< >>");
+    Object("<< /Filter /Standard >>");
+    long previous = buffer.Position;
+    WriteAscii($"xref\n0 {offsets.Count}\n0000000000 65535 f \n");
+    foreach (long offset in offsets.Skip(1))
+        WriteAscii($"{offset:0000000000} 00000 n \n");
+    string encryption = encrypted ? " /Encrypt 13 0 R" : "";
+    WriteAscii($"trailer\n<< /Size {offsets.Count} /Root 1 0 R /Info 6 0 R /ID [<aabb><ccdd>]{encryption} >>\nstartxref\n{previous}\n%%EOF\n");
+    if (incremental)
+    {
+        long infoOffset = buffer.Position;
+        WriteAscii("6 0 obj\n<< /Author (Latest secret) /LastSavedBy (Latest editor) >>\nendobj\n");
+        long newest = buffer.Position;
+        WriteAscii($"xref\n6 1\n{infoOffset:0000000000} 00000 n \ntrailer\n"
+            + $"<< /Size {offsets.Count} /Root 1 0 R /Info 6 0 R /Prev {previous} >>\nstartxref\n{newest}\n%%EOF\n");
+    }
+    File.WriteAllBytes(path, buffer.ToArray());
+}
+
+static void WriteCompressedPdf(string path)
+{
+    using var buffer = new MemoryStream();
+    void WriteAscii(string text)
+    {
+        byte[] bytes = Encoding.ASCII.GetBytes(text);
+        buffer.Write(bytes, 0, bytes.Length);
+    }
+    void WriteStream(int id, string dictionary, byte[] bytes)
+    {
+        WriteAscii($"{id} 0 obj\n<< /Length {bytes.Length} {dictionary} >>\nstream\n");
+        buffer.Write(bytes, 0, bytes.Length);
+        WriteAscii("\nendstream\nendobj\n");
+    }
+    byte[] Flate(byte[] bytes)
+    {
+        using var encoded = new MemoryStream();
+        encoded.WriteByte(0x78);
+        encoded.WriteByte(0x9c);
+        using (var deflate = new DeflateStream(encoded, CompressionLevel.Optimal, true))
+            deflate.Write(bytes, 0, bytes.Length);
+        uint a = 1, b = 0;
+        foreach (byte value in bytes)
+        {
+            a = (a + value) % 65521;
+            b = (b + a) % 65521;
+        }
+        uint checksum = b << 16 | a;
+        for (int shift = 24; shift >= 0; shift -= 8)
+            encoded.WriteByte((byte)(checksum >> shift));
+        return encoded.ToArray();
+    }
+    WriteAscii("%PDF-1.7\n");
+    long body = buffer.Position;
+    WriteStream(4, "", Encoding.ASCII.GetBytes("BT (Keep compressed page) Tj ET"));
+    var objects = new[]
+    {
+        "<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R >>",
+        "<< /Author (Compressed secret) /CreationDate (D:20241103101010) >>",
+    };
+    int[] ids = { 1, 2, 3, 5 };
+    string header = "";
+    string payload = "";
+    for (int i = 0; i < ids.Length; i++)
+    {
+        header += $"{ids[i]} {payload.Length} ";
+        payload += objects[i] + " ";
+    }
+    long compressed = buffer.Position;
+    WriteStream(6, $"/Type /ObjStm /N 4 /First {header.Length} /Filter /FlateDecode", Flate(Encoding.ASCII.GetBytes(header + payload)));
+    long crossRef = buffer.Position;
+    var rows = new[] { (0, 0L, 65535), (2, 6L, 0), (2, 6L, 1), (2, 6L, 2),
+        (1, body, 0), (2, 6L, 3), (1, compressed, 0), (1, crossRef, 0) };
+    var bytes = new List<byte>();
+    var previous = new byte[7];
+    foreach (var (type, second, third) in rows)
+    {
+        byte[] current = { (byte)type, (byte)(second >> 24), (byte)(second >> 16), (byte)(second >> 8), (byte)second,
+            (byte)(third >> 8), (byte)third };
+        bytes.Add(2);
+        for (int i = 0; i < current.Length; i++) bytes.Add(unchecked((byte)(current[i] - previous[i])));
+        previous = current;
+    }
+    WriteStream(7, "/Type /XRef /Size 8 /Root 1 0 R /Info 5 0 R /W [1 4 2] /Filter /FlateDecode "
+        + "/DecodeParms << /Predictor 12 /Columns 7 >>", Flate(bytes.ToArray()));
+    WriteAscii($"startxref\n{crossRef}\n%%EOF\n");
+    File.WriteAllBytes(path, buffer.ToArray());
+}
 static int ReadEditMinutes(ZipArchive archive, string path)
 {
     XElement root = XDocument.Parse(Read(archive, path)).Root!;

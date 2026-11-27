@@ -6,9 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>DocxProperties</AssemblyName>
-    <Version>1.0.5</Version>
-    <Product>DOCX 属性工具</Product>
-    <Description>在本地随机设置 DOCX 人员和文件时间</Description>
+    <Version>1.1.0</Version>
+    <Product>DOCX / PDF 属性工具</Product>
+    <Description>在本地编辑 DOCX 属性和清除 PDF 文档元数据</Description>
     <Authors>『陶陶』</Authors>
   </PropertyGroup>
 </Project>

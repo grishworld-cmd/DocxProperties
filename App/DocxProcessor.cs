@@ -100,7 +100,7 @@ public sealed class DocxProcessor
             }
 
             ApplyAndVerifyTimes(stage, times);
-            string finalPath = PublishUnique(stage, outputDirectory, Path.GetFileNameWithoutExtension(source));
+            string finalPath = LocalOutput.PublishUnique(stage, outputDirectory, Path.GetFileNameWithoutExtension(source), "_已处理", ".docx");
             ownsStage = false;
             try
             {
@@ -109,13 +109,13 @@ public sealed class DocxProcessor
             }
             catch
             {
-                RemoveStaging(finalPath);
+                LocalOutput.RemoveCreatedFile(finalPath);
                 throw;
             }
         }
         finally
         {
-            if (ownsStage) RemoveStaging(stage);
+            if (ownsStage) LocalOutput.RemoveCreatedFile(stage);
         }
     }
 
@@ -497,31 +497,5 @@ public sealed class DocxProcessor
             File.GetLastWriteTimeUtc(path) != times.Modified.UtcDateTime ||
             File.GetLastAccessTimeUtc(path) != times.Accessed.UtcDateTime)
             throw new IOException("目标磁盘未能保留三项时间。请选择本地 NTFS 磁盘上的输出目录。");
-    }
-
-    /// <summary>Moves a finished copy into place and retries only output-name collisions.</summary>
-    private static string PublishUnique(string stage, string folder, string stem)
-    {
-        if (stem.Length > 150) stem = stem.Substring(0, 150).TrimEnd();
-        for (int i = 1; i < 10000; i++)
-        {
-            string suffix = i == 1 ? "" : $" ({i})";
-            string path = Path.Combine(folder, $"{stem}_已处理{suffix}.docx");
-            try
-            {
-                File.Move(stage, path);
-                return path;
-            }
-            catch (IOException) when (File.Exists(path) || Directory.Exists(path)) { }
-        }
-        throw new IOException("同名输出文件过多，请选择其他目录。");
-    }
-
-    /// <summary>Removes a temporary artifact created by this operation when possible.</summary>
-    private static void RemoveStaging(string path)
-    {
-        try { File.Delete(path); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
     }
 }
