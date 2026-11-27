@@ -19,7 +19,7 @@ $release = Join-Path $PSScriptRoot 'Release'
 [void][IO.Directory]::CreateDirectory($release)
 $compiled = Join-Path $release 'DocxProperties.exe'
 $sources = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'App') -Filter '*.cs' -File | ForEach-Object FullName)
-& $dotnet $compiler @options @references '-target:winexe' "-win32manifest:$(Join-Path $PSScriptRoot 'App\app.manifest')" "-out:$compiled" @sources
+& $dotnet $compiler @options @references '-target:winexe' "-win32icon:$(Join-Path $PSScriptRoot 'App\Assets\DocxProperties.ico')" "-win32manifest:$(Join-Path $PSScriptRoot 'App\app.manifest')" "-out:$compiled" @sources
 if ($LASTEXITCODE -ne 0) { throw 'Release compilation failed.' }
 
 if ($Verify) {

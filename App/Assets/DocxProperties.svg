@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img">
+  <title>DocxProperties</title>
+  <desc>Two folded documents with adjustment sliders on a teal tile.</desc>
+  <defs>
+    <linearGradient id="tile" x1="8" y1="10" x2="248" y2="245" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#103450"/>
+      <stop offset="1" stop-color="#007C77"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="90" y1="39" x2="201" y2="210" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#DFF7F4"/>
+    </linearGradient>
+  </defs>
+  <rect x="7" y="7" width="242" height="242" rx="54" fill="url(#tile)"/>
+  <rect x="8.5" y="8.5" width="239" height="239" rx="52.5" fill="none" stroke="#DEF9FF" stroke-opacity=".22" stroke-width="3"/>
+  <path d="M54 70C54 62 61 55 69 55H145L182 92V197C182 206 175 213 166 213H69C61 213 54 206 54 197Z" fill="#30B3AE"/>
+  <path d="M69 57C69 46 78 37 89 37H159L208 86V195C208 206 199 215 188 215H89C78 215 69 206 69 195Z" fill="#083C47" fill-opacity=".3" transform="translate(3 4)"/>
+  <path d="M69 57C69 46 78 37 89 37H159L208 86V195C208 206 199 215 188 215H89C78 215 69 206 69 195Z" fill="url(#paper)"/>
+  <path d="M159 37L208 86H172C165 86 159 80 159 73Z" fill="#77DCD0"/>
+  <path d="M98 122H180M98 165H180" stroke="#17636A" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="121" cy="122" r="13" fill="#0A4955"/>
+  <circle cx="157" cy="165" r="13" fill="#0A4955"/>
+</svg>

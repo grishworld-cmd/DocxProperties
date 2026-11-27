@@ -1,5 +1,7 @@
 # DocxProperties
 
+<img src="App/Assets/DocxProperties.svg" width="64" height="64" alt="DocxProperties 标志">
+
 DocxProperties 是一个 Windows 离线工具，可批量编辑 Word（.docx）属性和清除 PDF 文档元数据。处理结果另存为副本，文件列表显示每份文件的状态。
 
 ## DOCX 属性编辑

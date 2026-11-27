@@ -27,6 +27,7 @@ internal sealed class MainForm : Form
     private static readonly Color Ink = Color.FromArgb(19, 32, 44);
     private static readonly Color Secondary = Color.FromArgb(65, 85, 101);
     private static readonly Color Primary = Color.FromArgb(0, 104, 108);
+    private readonly Icon? executableIcon;
     private readonly ListView queue = new();
     private readonly TextBox outputBox = new();
     private readonly Label status = new();
@@ -47,6 +48,9 @@ internal sealed class MainForm : Form
     public MainForm(string[] args)
     {
         Text = "DOCX / PDF 属性工具";
+        executableIcon = System.Drawing.Icon.ExtractAssociatedIcon(typeof(MainForm).Assembly.Location);
+        if (executableIcon is not null)
+            Icon = executableIcon;
         MinimumSize = new Size(860, 520);
         ClientSize = new Size(970, 560);
         StartPosition = FormStartPosition.CenterScreen;
@@ -84,6 +88,14 @@ internal sealed class MainForm : Form
         };
 
         AddFiles(args);
+    }
+
+    /// <summary>Releases the extracted application icon after closing the window.</summary>
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing)
+            executableIcon?.Dispose();
     }
 
     /// <summary>Fits the initial window to the active display and gives wide columns room when available.</summary>

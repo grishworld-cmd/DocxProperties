@@ -6,7 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>DocxProperties</AssemblyName>
-    <Version>1.1.0</Version>
+    <ApplicationIcon>Assets\DocxProperties.ico</ApplicationIcon>
+    <Version>1.1.1</Version>
     <Product>DOCX / PDF 属性工具</Product>
     <Description>在本地编辑 DOCX 属性和清除 PDF 文档元数据</Description>
     <Authors>『陶陶』</Authors>

@@ -7,8 +7,8 @@ using System.Runtime.Versioning;
 [assembly: AssemblyDescription("在本地编辑 DOCX 属性和清除 PDF 文档元数据")]
 [assembly: AssemblyProduct("DOCX / PDF 属性工具")]
 [assembly: AssemblyCompany("『陶陶』")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyFileVersion("1.1.1.0")]
 
 namespace System.Runtime.CompilerServices
 {
