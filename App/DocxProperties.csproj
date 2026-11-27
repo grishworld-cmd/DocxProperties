@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>DocxProperties</AssemblyName>
+    <Version>1.0.5</Version>
+    <Product>DOCX 属性工具</Product>
+    <Description>在本地随机设置 DOCX 人员和文件时间</Description>
+    <Authors>『陶陶』</Authors>
+  </PropertyGroup>
+</Project>
