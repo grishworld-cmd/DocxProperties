@@ -23,7 +23,7 @@ var testRoot = Path.Combine(Path.GetTempPath(), "docx-properties-test-" + Guid.N
 Directory.CreateDirectory(testRoot);
 try
 {
-    RunTest("Writes author metadata and all three timestamps without changing ordinary content", () =>
+    RunTest("Keeps configured DOCX attributes and removes other metadata without changing ordinary content", () =>
     {
         string file = CreatePackage("原稿.docx", true);
         byte[] original = File.ReadAllBytes(file);
@@ -39,12 +39,20 @@ try
         {
             Check(Read(output, "word/document.xml") == MainXml, "Ordinary Word XML bytes changed");
             var metadata = XDocument.Parse(Read(output, "props/core.xml")).Root!;
+            var preservedCore = new HashSet<XName>
+            {
+                XName.Get("creator", Dc), XName.Get("lastModifiedBy", Cp), XName.Get("contributor", Dc),
+                XName.Get("created", DcTerms), XName.Get("modified", DcTerms),
+            };
+            Check(preservedCore.SetEquals(metadata.Elements().Select(e => e.Name)), "only designated core properties may remain");
             Check(metadata.Element(XName.Get("creator", Dc))!.Value == "admin", "creator");
             Check(metadata.Element(XName.Get("lastModifiedBy", Cp))!.Value == "admin", "last modified by");
             Check(DateTimeOffset.Parse(metadata.Element(XName.Get("created", DcTerms))!.Value) == fixedTimes.Created, "embedded creation");
             Check(DateTimeOffset.Parse(metadata.Element(XName.Get("modified", DcTerms))!.Value) == fixedTimes.Modified, "embedded modification");
             Check(Read(output, "props/extended.xml").Contains("<Manager>admin</Manager>"), "manager");
-            Check(Read(output, "props/extended.xml").Contains("原公司"), "company must remain");
+            var extended = XDocument.Parse(Read(output, "props/extended.xml")).Root!;
+            var preservedExtended = new HashSet<XName> { XName.Get("Manager", Ext), XName.Get("TotalTime", Ext) };
+            Check(preservedExtended.SetEquals(extended.Elements().Select(e => e.Name)), "only manager and edit duration may remain");
             int minutes = ReadEditMinutes(output, "props/extended.xml");
             Check(minutes == result.EditMinutes && minutes >= 60 && minutes <= 600, "existing TotalTime must be replaced with 60–600 minutes");
             var comments = XDocument.Parse(Read(output, "word/comments.xml"));
@@ -55,7 +63,8 @@ try
             Check(!persons.ToString().Contains("@example"), "old attribution identifier");
             var custom = XDocument.Parse(Read(output, "props/custom.xml"));
             Check(custom.Root!.Elements().First().Value == "admin", "custom author");
-            Check(custom.Root!.Elements().Last().Value == "内容文本", "unrelated custom property");
+            Check(custom.Root!.Elements().All(e => (string?)e.Attribute("name") is
+                "Editor" or "Author Name" or "最后保存者" or "审核人" or "Comment Author"), "other custom properties removed");
         }
         Check(original.SequenceEqual(File.ReadAllBytes(file)), "source must remain byte-for-byte unchanged");
         var second = service.Process(file, testRoot);
@@ -85,7 +94,8 @@ try
         Check(CustomValue("最后保存者") == personnel.LastSavedBy, "localized last saved by");
         Check(CustomValue("审核人") == personnel.Other, "configured custom reviewer");
         Check(CustomValue("Comment Author") == personnel.RevisionAuthor, "configured custom comment author");
-        Check(CustomValue("Editor") == personnel.Other && CustomValue("Project") == "内容文本", "other personnel and ordinary text");
+        Check(CustomValue("Editor") == personnel.Other, "other personnel retained");
+        Check(!custom.Elements().Any(e => (string?)e.Attribute("name") == "Project"), "non-personnel custom property removed");
         Check(comments.Descendants(XName.Get("comment", W)).Single().Attribute(XName.Get("author", W))!.Value == personnel.RevisionAuthor, "configured commenter");
         Check(revisions.Descendants(XName.Get("ins", W)).Single().Attribute(XName.Get("author", W))!.Value == personnel.RevisionAuthor, "configured revision author");
         Check(people.Descendants(XName.Get("person", W15)).Single().Attribute(XName.Get("author", W15))!.Value == personnel.RevisionAuthor, "configured modern comment attribution");
@@ -293,8 +303,8 @@ string CreatePackage(string name, bool metadata)
     Write(zip, "word/document.xml", MainXml);
     if (metadata)
     {
-        Write(zip, "props/core.xml", $"""<cp:coreProperties xmlns:cp="{Cp}" xmlns:dc="{Dc}"><dc:creator>Old</dc:creator><cp:lastModifiedBy>Previous</cp:lastModifiedBy><dc:contributor>Old contributor</dc:contributor></cp:coreProperties>""");
-        Write(zip, "props/extended.xml", $"""<Properties xmlns="{Ext}"><Manager>旧负责人</Manager><Company>原公司</Company><TotalTime>999</TotalTime></Properties>""");
+        Write(zip, "props/core.xml", $"""<cp:coreProperties xmlns:cp="{Cp}" xmlns:dc="{Dc}"><dc:creator>Old</dc:creator><cp:lastModifiedBy>Previous</cp:lastModifiedBy><dc:contributor>Old contributor</dc:contributor><dc:title>Private title</dc:title><dc:subject>Private subject</dc:subject><dc:description>Private comments</dc:description><cp:keywords>Private list</cp:keywords><cp:category>Private category</cp:category><cp:revision>42</cp:revision><cp:contentStatus>Private status</cp:contentStatus><cp:lastPrinted>2024-03-01T12:00:00Z</cp:lastPrinted></cp:coreProperties>""");
+        Write(zip, "props/extended.xml", $"""<Properties xmlns="{Ext}"><Manager>旧负责人</Manager><Company>原公司</Company><Template>Private template</Template><Pages>8</Pages><Application>Private Writer</Application><TotalTime>999</TotalTime></Properties>""");
         Write(zip, "props/custom.xml", $"""
             <Properties xmlns="{Custom}" xmlns:vt="{Vt}">
               <property pid="2" name="Editor"><vt:lpwstr>Old person</vt:lpwstr></property>

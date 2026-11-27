@@ -55,6 +55,10 @@ public sealed class DocxProcessor
     private const string ExtendedType = "application/vnd.openxmlformats-officedocument.extended-properties+xml";
     private static readonly XNamespace Extended = "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties";
     private static readonly XNamespace StrictExtended = "http://purl.oclc.org/ooxml/officeDocument/extendedProperties";
+    private static readonly XNamespace Custom = "http://schemas.openxmlformats.org/officeDocument/2006/custom-properties";
+    private static readonly XNamespace StrictCustom = "http://purl.oclc.org/ooxml/officeDocument/customProperties";
+    private static readonly XNamespace Variant = "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes";
+    private static readonly XNamespace StrictVariant = "http://purl.oclc.org/ooxml/officeDocument/docPropsVTypes";
     private const int MinEditMinutes = 60;
     private const int MaxEditMinutes = 600;
     private const string MainType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
@@ -157,7 +161,8 @@ public sealed class DocxProcessor
 
         string? corePath = ResolveRelationship(relElements, entries, CoreRel);
         string? extendedPath = ResolveRelationship(relElements, entries, ExtendedRel, StrictExtendedRel, StrictRelBase + "extended-properties");
-        string? customPath = ResolveRelationship(relElements, entries, RelBase + "custom-properties", StrictRelBase + "custom-properties");
+        string? customPath = ResolveRelationship(relElements, entries,
+            RelBase + "custom-properties", StrictRelBase + "customProperties", StrictRelBase + "custom-properties");
         var updates = new Dictionary<string, XDocument>(StringComparer.OrdinalIgnoreCase);
         XDocument core;
         if (corePath is null)
@@ -175,10 +180,13 @@ public sealed class DocxProcessor
         }
 
         XElement properties = core.Root!;
+        bool hasContributor = properties.Element(Dc + "contributor") is not null;
+        // Rebuild from the configured values so optional fields and their old values are removed.
+        properties.RemoveNodes();
         SetValue(properties, Dc + "creator", personnel.Author);
         SetValue(properties, Cp + "lastModifiedBy", personnel.LastSavedBy);
-        foreach (var contributor in properties.Elements(Dc + "contributor"))
-            contributor.SetValue(personnel.Other);
+        if (hasContributor)
+            SetValue(properties, Dc + "contributor", personnel.Other);
         properties.SetAttributeValue(XNamespace.Xmlns + "dcterms", Dcterms.NamespaceName);
         SetCoreTime(properties, "created", times.Created);
         SetCoreTime(properties, "modified", times.Modified);
@@ -202,12 +210,13 @@ public sealed class DocxProcessor
         var extendedRoot = extended.Root!;
         if (extendedRoot.Name != Extended + "Properties" && extendedRoot.Name != StrictExtended + "Properties")
             throw new InvalidDataException("DOCX 扩展属性格式无效。");
-        foreach (XElement property in extendedRoot.Elements())
-        {
-            string? value = PersonValue(property.Name.LocalName, personnel);
-            if (value is not null)
-                property.SetValue(value);
-        }
+        var extendedPersonnel = extendedRoot.Elements()
+            .Select(property => (property.Name, Value: PersonValue(property.Name.LocalName, personnel)))
+            .ToArray();
+        extendedRoot.RemoveNodes();
+        foreach (var property in extendedPersonnel)
+            if (property.Value is not null)
+                SetValue(extendedRoot, property.Name, property.Value);
         SetValue(extendedRoot, extendedRoot.Name.Namespace + "Manager", personnel.Manager);
         // Word stores total edit time in whole minutes in the extended properties part.
         SetValue(extendedRoot, extendedRoot.Name.Namespace + "TotalTime", editMinutes.ToString(CultureInfo.InvariantCulture));
@@ -215,23 +224,25 @@ public sealed class DocxProcessor
         if (customPath is not null)
         {
             XDocument custom = LoadXml(entries[customPath]);
-            var root = custom.Root ?? throw new InvalidDataException("自定义属性为空。");
-            bool changed = false;
-            foreach (XElement property in root.Elements())
+            XElement root = custom.Root!;
+            if (root.Name != Custom + "Properties" && root.Name != StrictCustom + "Properties")
+                throw new InvalidDataException("DOCX 自定义属性格式无效。");
+            var oldProperties = root.Elements(root.Name.Namespace + "property").ToArray();
+            var variantNamespace = root.Name.Namespace == StrictCustom ? StrictVariant : Variant;
+            root.RemoveNodes();
+            foreach (XElement property in oldProperties)
             {
                 string? value = PersonValue((string?)property.Attribute("name"), personnel);
                 if (value is null)
                     continue;
-                XNamespace typeNs = property.Elements().FirstOrDefault()?.Name.Namespace ?? XNamespace.None;
-                if (typeNs == XNamespace.None)
-                    typeNs = "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes";
-                property.ReplaceNodes(new XElement(typeNs + "lpwstr", value));
-                changed = true;
-            }
-            if (changed)
-                updates[customPath] = custom;
-        }
 
+                // A kept property must use the configured value instead of a link to its old source.
+                property.Attribute("linkTarget")?.Remove();
+                property.ReplaceNodes(new XElement(variantNamespace + "lpwstr", value));
+                root.Add(property);
+            }
+            updates[customPath] = custom;
+        }
         // Comments and tracked changes refer to the author by name. IDs and content remain intact.
         string wordFolder = mainPath.LastIndexOf('/') < 0 ? "" : mainPath.Substring(0, mainPath.LastIndexOf('/') + 1);
         var buffer = new byte[65536];
