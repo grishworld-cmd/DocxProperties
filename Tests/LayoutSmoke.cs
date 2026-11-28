@@ -41,7 +41,7 @@ internal static class LayoutSmoke
             var expected = new HashSet<string>
             {
                 "DOCX / PDF 属性工具", "添加文件", "清空列表", "输出位置", "更改位置", "打开位置", "开始处理",
-                "人员设置", "时间设置",
+                "人员设置", "时间设置", "帮助",
             };
             var testedControls = children.Where(control => (control is Label || control is Button) && expected.Contains(control.Text)).ToArray();
             if (testedControls.Length != expected.Count)
@@ -52,6 +52,18 @@ internal static class LayoutSmoke
                 Size text = TextRenderer.MeasureText(dc, control.Text, control.Font, Size.Empty, TextFormatFlags.SingleLine);
                 if (control.Width < text.Width || control.Height < text.Height)
                     reports.Add($"{scenario.Dpi} DPI / {control.Text}: text {text.Width}x{text.Height}, control {control.Width}x{control.Height}");
+            }
+
+            var help = testedControls.OfType<Button>().SingleOrDefault(button => button.Text == "帮助");
+            var title = testedControls.OfType<Label>().Single(label => label.Text == "DOCX / PDF 属性工具");
+            var add = testedControls.OfType<Button>().Single(button => button.Text == "添加文件");
+            if (help is not null)
+            {
+                Rectangle helpBounds = form.RectangleToClient(help.RectangleToScreen(help.ClientRectangle));
+                Rectangle heading = form.RectangleToClient(title.RectangleToScreen(title.ClientRectangle));
+                Rectangle actions = form.RectangleToClient(add.RectangleToScreen(add.ClientRectangle));
+                if (helpBounds.Right < form.ClientSize.Width - 38 || helpBounds.Left < heading.Right || helpBounds.Top >= actions.Top)
+                    reports.Add($"{scenario.Dpi} DPI / help must sit at the top right, before the action row");
             }
 
             var list = children.OfType<ListView>().Single();
@@ -95,6 +107,8 @@ internal static class LayoutSmoke
         VerifyPersonnelDialog(assembly, 192, reports, args.Length == 2 ? args[1] : null);
         VerifyTimeDialog(assembly, 96, reports, args.Length == 2 ? args[1] : null);
         VerifyTimeDialog(assembly, 192, reports, args.Length == 2 ? args[1] : null);
+        VerifyHelpDialog(assembly, 96, reports, args.Length == 2 ? args[1] : null);
+        VerifyHelpDialog(assembly, 192, reports, args.Length == 2 ? args[1] : null);
         foreach (string report in reports)
             Console.WriteLine(report);
         return reports.Count == 0 ? 0 : 1;
@@ -242,6 +256,75 @@ internal static class LayoutSmoke
         if (!randomMode.Checked || pickers["范围开始"].Value != new DateTime(2025, 10, 1))
             reports.Add($"{scenarioDpi} DPI / time defaults were not restored");
         Console.WriteLine($"Checked both time modes at {scenarioDpi} DPI equivalent.");
+    }
+
+    private static void VerifyHelpDialog(Assembly assembly, int scenarioDpi, List<string> reports, string previewDirectory)
+    {
+        var formType = assembly.GetType("DocxProperties.MainForm", true);
+        using var owner = (Form)Activator.CreateInstance(formType, new object[] { Array.Empty<string>() });
+        using var device = Graphics.FromHwnd(IntPtr.Zero);
+        using var font = new Font("Microsoft YaHei UI", 10f * Math.Max(1, scenarioDpi / device.DpiY));
+        owner.ShowInTaskbar = false;
+        owner.Opacity = 0;
+        owner.Font = font;
+        owner.Show();
+
+        bool observed = false;
+        using var timer = new Timer { Interval = 40 };
+        timer.Tick += (_, _) =>
+        {
+            var help = Application.OpenForms.Cast<Form>().SingleOrDefault(form => form.Text == "帮助与版权");
+            if (help is null) return;
+            timer.Stop();
+            observed = true;
+            try
+            {
+                help.Opacity = 0;
+                help.PerformLayout();
+                var controls = Descendants(help).ToArray();
+                var text = controls.OfType<Label>().Select(label => label.Text).ToArray();
+                string version = assembly.GetName().Version.ToString(3);
+                if (!text.Any(value => value.Contains("连云港经纬复合新材料有限公司"))
+                    || !text.Any(value => value.Contains(version))
+                    || !text.Any(value => value.Contains("GNU GPL v3"))
+                    || !text.Contains("使用说明"))
+                    reports.Add($"{scenarioDpi} DPI / help is missing the developer, version, license or instructions");
+                if (!controls.OfType<PictureBox>().Any(picture => picture.Image is not null)
+                    || controls.OfType<LinkLabel>().Count() != 2)
+                    reports.Add($"{scenarioDpi} DPI / help is missing the icon or its repository links");
+
+                foreach (Control control in controls.Where(control => control is Label || control is Button))
+                {
+                    Rectangle bounds = help.RectangleToClient(control.RectangleToScreen(control.ClientRectangle));
+                    using var dc = control.CreateGraphics();
+                    var required = TextRenderer.MeasureText(dc, control.Text, control.Font,
+                        new Size(control.Width, 0), TextFormatFlags.WordBreak);
+                    if (!help.ClientRectangle.Contains(bounds) || required.Height > control.Height + 1)
+                        reports.Add($"{scenarioDpi} DPI / help dialog clips {control.Text}");
+                }
+                if (previewDirectory is not null)
+                {
+                    using var preview = new Bitmap(help.Width, help.Height);
+                    help.DrawToBitmap(preview, new Rectangle(Point.Empty, preview.Size));
+                    preview.Save(Path.Combine(previewDirectory, $"help-{scenarioDpi}.png"));
+                }
+            }
+            finally { help.Close(); }
+        };
+
+        timer.Start();
+        if (scenarioDpi == 96)
+            Descendants(owner).OfType<Button>().Single(button => button.Text == "帮助").PerformClick();
+        else
+        {
+            var handleKey = formType.GetMethod("ProcessCmdKey", BindingFlags.NonPublic | BindingFlags.Instance);
+            if (!(bool)handleKey.Invoke(owner, new object[] { new Message(), Keys.F1 }))
+                reports.Add($"{scenarioDpi} DPI / F1 did not invoke help");
+        }
+        timer.Stop();
+        if (!observed)
+            reports.Add($"{scenarioDpi} DPI / help did not open");
+        Console.WriteLine($"Checked the Help dialog and its entry point at {scenarioDpi} DPI equivalent.");
     }
 
     private static IEnumerable<Control> Descendants(Control parent)

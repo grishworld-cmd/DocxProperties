@@ -6,9 +6,9 @@ using System.Runtime.Versioning;
 [assembly: AssemblyTitle("DOCX / PDF 属性工具")]
 [assembly: AssemblyDescription("在本地编辑 DOCX 属性和清除 PDF 文档元数据")]
 [assembly: AssemblyProduct("DOCX / PDF 属性工具")]
-[assembly: AssemblyCompany("『陶陶』")]
-[assembly: AssemblyVersion("1.1.2.0")]
-[assembly: AssemblyFileVersion("1.1.2.0")]
+[assembly: AssemblyCompany("连云港经纬复合新材料有限公司")]
+[assembly: AssemblyVersion("1.1.3.0")]
+[assembly: AssemblyFileVersion("1.1.3.0")]
 
 namespace System.Runtime.CompilerServices
 {

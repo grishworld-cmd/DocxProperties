@@ -7,9 +7,10 @@
     <Nullable>enable</Nullable>
     <AssemblyName>DocxProperties</AssemblyName>
     <ApplicationIcon>Assets\DocxProperties.ico</ApplicationIcon>
-    <Version>1.1.2</Version>
+    <Version>1.1.3</Version>
     <Product>DOCX / PDF 属性工具</Product>
     <Description>在本地编辑 DOCX 属性和清除 PDF 文档元数据</Description>
-    <Authors>『陶陶』</Authors>
+    <Authors>连云港经纬复合新材料有限公司</Authors>
+    <Company>连云港经纬复合新材料有限公司</Company>
   </PropertyGroup>
 </Project>

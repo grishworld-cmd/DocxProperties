@@ -23,10 +23,10 @@ internal static class Program
 /// <summary>Batch selection, local processing, and verification feedback.</summary>
 internal sealed class MainForm : Form
 {
-    private static readonly Color Canvas = Color.FromArgb(242, 246, 249);
-    private static readonly Color Ink = Color.FromArgb(19, 32, 44);
-    private static readonly Color Secondary = Color.FromArgb(65, 85, 101);
-    private static readonly Color Primary = Color.FromArgb(0, 104, 108);
+    internal static readonly Color Canvas = Color.FromArgb(242, 246, 249);
+    internal static readonly Color Ink = Color.FromArgb(19, 32, 44);
+    internal static readonly Color Secondary = Color.FromArgb(65, 85, 101);
+    internal static readonly Color Primary = Color.FromArgb(0, 104, 108);
     private readonly Icon? executableIcon;
     private readonly ListView queue = new();
     private readonly TextBox outputBox = new();
@@ -124,24 +124,61 @@ internal sealed class MainForm : Form
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         for (int i = 0; i < 3; i++)
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var top = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 2, Margin = new Padding(0, 0, 0, 6),
+        };
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+
         var title = MakeLabel("DOCX / PDF 属性工具");
         title.Font = new Font(Font.FontFamily, 21f, FontStyle.Bold);
         title.ForeColor = Ink;
-        title.Margin = new Padding(0, 0, 0, 6);
+
+        var help = new Button { AccessibleName = "帮助与版权" };
+        StyleButton(help, "帮助", false);
+        help.ForeColor = Primary;
+        help.FlatAppearance.BorderColor = Primary;
+        help.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        help.Margin = new Padding(10, 0, 0, 0);
+        help.Click += (_, _) => ShowHelp();
+        top.Controls.Add(title, 0, 0);
+        top.Controls.Add(help, 1, 0);
+        panel.Controls.Add(top, 0, 0);
+
         var summary = MakeLabel("批量编辑 DOCX 属性，清除 PDF 文档元数据。");
         timeSummary.ForeColor = Primary;
         UpdateTimeSummary();
-        var lines = new[] { title, summary, timeSummary };
-        foreach (Label label in lines)
-            panel.Controls.Add(label);
-        // Constrain paragraph width to the window so large text can wrap into additional lines.
-        panel.SizeChanged += (_, _) =>
+        panel.Controls.Add(summary, 0, 1);
+        panel.Controls.Add(timeSummary, 0, 2);
+
+        // Keep room for the right-aligned button when the system font is enlarged.
+        void FitHeading()
         {
             if (panel.ClientSize.Width <= 0) return;
-            foreach (Label label in lines)
-                label.MaximumSize = new Size(panel.ClientSize.Width, 0);
-        };
+            summary.MaximumSize = timeSummary.MaximumSize = new Size(panel.ClientSize.Width, 0);
+            title.MaximumSize = new Size(Math.Max(1, panel.ClientSize.Width - help.Width - help.Margin.Horizontal), 0);
+        }
+        panel.SizeChanged += (_, _) => FitHeading();
+        help.SizeChanged += (_, _) => FitHeading();
         return panel;
+    }
+
+    /// <summary>Opens the same help dialog from the header button or F1.</summary>
+    private void ShowHelp()
+    {
+        using var dialog = new HelpDialog(Font, executableIcon);
+        dialog.ShowDialog(this);
+    }
+
+    protected override bool ProcessCmdKey(ref Message message, Keys keyData)
+    {
+        if (keyData != Keys.F1)
+            return base.ProcessCmdKey(ref message, keyData);
+
+        ShowHelp();
+        return true;
     }
 
     private Control BuildActions()
