@@ -284,11 +284,12 @@ internal static class LayoutSmoke
                 var controls = Descendants(help).ToArray();
                 var text = controls.OfType<Label>().Select(label => label.Text).ToArray();
                 string version = assembly.GetName().Version.ToString(3);
-                if (!text.Any(value => value.Contains("连云港经纬复合新材料有限公司"))
+                if (!text.Contains("版本与许可")
+                    || text.Any(value => value.StartsWith("开发者", StringComparison.Ordinal))
                     || !text.Any(value => value.Contains(version))
                     || !text.Any(value => value.Contains("GNU GPL v3"))
                     || !text.Contains("使用说明"))
-                    reports.Add($"{scenarioDpi} DPI / help is missing the developer, version, license or instructions");
+                    reports.Add($"{scenarioDpi} DPI / help has unexpected attribution or is missing the version, license, or instructions");
                 if (!controls.OfType<PictureBox>().Any(picture => picture.Image is not null)
                     || controls.OfType<LinkLabel>().Count() != 2)
                     reports.Add($"{scenarioDpi} DPI / help is missing the icon or its repository links");

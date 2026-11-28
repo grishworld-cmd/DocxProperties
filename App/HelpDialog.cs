@@ -2,7 +2,6 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
-using System.Reflection;
 using System.Windows.Forms;
 
 namespace DocxProperties;
@@ -16,7 +15,6 @@ internal sealed class HelpDialog : Form
     internal HelpDialog(Font uiFont, Icon? icon)
     {
         var assembly = typeof(HelpDialog).Assembly;
-        string developer = assembly.GetCustomAttribute<AssemblyCompanyAttribute>()?.Company ?? "";
         string version = assembly.GetName().Version?.ToString(3) ?? "";
         Text = "帮助与版权";
         Font = uiFont;
@@ -56,8 +54,7 @@ internal sealed class HelpDialog : Form
         content.Controls.Add(LabelFor("DOCX 按设置写入人员和时间，并清除其他文档属性。", MainForm.Secondary));
         content.Controls.Add(LabelFor("PDF 清除作者、日期等文档属性。处理结果另存为副本。", MainForm.Secondary));
 
-        AddSection(content, "开发与许可");
-        content.Controls.Add(LabelFor($"开发者　{developer}", MainForm.Ink));
+        AddSection(content, "版本与许可");
         content.Controls.Add(LabelFor($"版本　{version}", MainForm.Ink));
         content.Controls.Add(LabelFor("开源许可　GNU GPL v3", MainForm.Ink));
 
